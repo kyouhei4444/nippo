@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 背景（丸く切り取られてもよいよう、端まで塗る） -->
+  <rect width="512" height="512" fill="#1d4f7c"/>
+  <g id="zu">
+    <!-- 日報の用紙 -->
+    <rect x="136" y="78" width="216" height="252" rx="14" fill="#fff"/>
+    <rect x="196" y="58" width="96" height="42" rx="12" fill="#ffc81e"/>
+    <path d="M170 146h148M170 190h148M170 234h96M170 278h72" stroke="#1d4f7c" stroke-width="15" stroke-linecap="round"/>
+    <!-- 鉛筆 -->
+    <g transform="rotate(42 338 252)">
+      <path d="M314 150h48v136l-24 46-24-46z" fill="#ffc81e" stroke="#1d4f7c" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M314 286h48l-24 46z" fill="#ffe9b0" stroke="#1d4f7c" stroke-width="9" stroke-linejoin="round"/>
+    </g>
+  </g>
+  <text id="ji" x="256" y="436" font-family="'BIZ UDPGothic','Yu Gothic',Meiryo,sans-serif" font-weight="bold" font-size="90" fill="#fff" text-anchor="middle">作業日報</text>
+</svg>
