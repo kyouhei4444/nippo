@@ -1,0 +1,211 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let S;                            // サーバーの登録内容
+let tab = 'torikomi', results = [];
+
+const clean = kids => kids.flat(3).filter(x => x != null && x !== false && x !== '');
+function h(tag, at = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(at)) {
+    if (k.startsWith('on')) e[k] = v;
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...clean(kids));
+  return e;
+}
+const add = (...kids) => $('view').append(...clean(kids));
+const btn = (text, onclick, cls = '') => h('button', { type: 'button', class: 'b ' + cls, onclick }, text);
+function msg(text, bad) { $('msg').hidden = !text; $('msg').textContent = text || ''; $('msg').className = bad ? 'bad' : ''; }
+async function api(name, body = {}) {
+  let r;
+  try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-Nippo': '1' }, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error('アプリが終了しています。もう一度「作業日報アプリ」を開いてください。'); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || '処理できませんでした。');
+  return j;
+}
+// 確認などの小窓。buttons は [文字, 押したときの処理, 見た目]
+function dialog(title, parts, buttons) {
+  const d = $('dlg'), err = h('p', { class: 'ng', role: 'alert' });
+  d.replaceChildren(h('h2', {}, title), ...clean(parts), err, h('div', { class: 'bar' },
+    buttons.map(([t, fn, cls]) => btn(t, async () => {
+      try { await fn(); } catch (e) { err.textContent = e.message; return; }
+      d.close();
+    }, cls)), btn('閉じる', () => d.close())));
+  if (!d.open) d.showModal();
+}
+
+/* ---- 日付 ---- */
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const plus = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d); };
+const monday = s => plus(s, -((day(s).getDay() + 6) % 7));
+const YOUBI = '日月火水木金土';
+const jp = s => Number(s.slice(5, 7)) + '月' + Number(s.slice(8)) + '日（' + YOUBI[day(s).getDay()] + '）';
+const today = iso(new Date());
+const cur = { week: plus(monday(today), -7), ym: today.slice(0, 7) };     // 週は、まず前の週を出す
+
+/* ---- 日報の取り込み ---- */
+function torikomi() {
+  const out = h('div', { id: 'result' }), pick = h('input', { type: 'file', multiple: true, accept: '.txt', hidden: true });
+  const show = () => out.replaceChildren(...results.map(r => h('div', {},
+    h('h3', {}, r.name),
+    r.days.length > 0 && h('table', {}, h('tr', {}, ['日付', '作業所', '報告者', ''].map(x => h('th', {}, x))),
+      r.days.map(x => h('tr', {}, h('td', {}, jp(x.date)), h('td', {}, x.name), h('td', {}, x.houkoku), h('td', {}, x.upd ? '直した日報に置き換え' : '新しい日報')))),
+    r.same > 0 && h('p', { class: 'sub' }, '取り込み済みの日報が' + r.same + '件ありました（二重にはなりません）。'),
+    r.ng.map(x => h('p', { class: 'ng' }, x)))));
+  const load = async files => {
+    const list = [...files];
+    if (!list.length) return;
+    try {
+      const r = await api('import', { files: await Promise.all(list.map(async f => ({ name: f.name, text: await f.text() }))) });
+      results = r.r;
+      show();
+      const n = results.reduce((a, x) => a + x.new + x.upd, 0), bad = results.filter(x => x.ng.length).length;
+      msg(n + '件の日報を取り込みました。' + (bad ? '取り込めなかったものが' + bad + 'ファイルにあります。' : ''), bad > 0);
+    } catch (e) { msg(e.message, true); }
+    pick.value = '';
+  };
+  pick.onchange = () => load(pick.files);
+  const drop = h('div', { id: 'drop' }, h('p', {}, '「日報データ_○○.txt」をここに入れてください（複数まとめて可）'), btn('ファイルを選ぶ', () => pick.click(), 'main'), pick);
+  drop.ondragover = e => { e.preventDefault(); drop.className = 'on'; };
+  drop.ondragleave = () => { drop.className = ''; };
+  drop.ondrop = e => { e.preventDefault(); drop.className = ''; load(e.dataTransfer.files); };
+  add(h('h2', {}, '日報の取り込み'), h('p', {}, 'メールの添付ファイルをパソコンに保存してから、取り込みます。'), drop, out,
+    h('div', { class: 'bar' }, btn('週の日報を見る', () => { tab = 'shu'; msg(''); paint(); })));
+  show();
+}
+
+/* ---- 日報の中身 ---- */
+function detail(date, g) {
+  const x = g.days[date], list = a => a.filter(Boolean).join('、');
+  const one = r => [
+    x.all.length > 1 && h('h3', {}, new Date(r.updated).toLocaleString('ja-JP') + ' に保存', r.id === x.use.id && h('span', { class: 'sub' }, '（Excel に載せる）')),
+    h('table', {}, [
+      ['天気', r.tenki], ['作業者', list(r.sagyosha.map(([n, k]) => n + '（' + ({ 1: '1日', 0.5: '半日' }[k] || k) + '）'))], ['内容', r.naiyo.join('\n')],
+      ['請負', list(r.ukeoi.map(([n, k]) => n + ' ' + k + '人'))], ['常用', list(r.jouyou.map(([n, k]) => n + ' ' + k + '人'))],
+      ['使用機械', list(r.kikai.map(([n, c, q, w]) => n + ' ' + c + ' ' + q + '台' + (w ? '（' + w + '）' : '')))], ['使用資材', list(r.shizai.map(a => a.join(' ')))],
+      ['安全管理', list(r.anzen.map(a => a[0] + '（' + a[2] + '）'))],
+      ['検査・点検', list([r.kotei.length && '工程内検査 ' + r.kotei.length + '件', r.koubai.length && '購買製品受入検査 ' + r.koubai.length + '件', r.keisoku.length && '計測器使用前点検 ' + r.keisoku.length + '件'])],
+      ['その他報告', r.sonota.join('\n')], ['外部対応', r.gaibu.text.join('\n')], ['発生事象', r.jisho.text.join('\n')]
+    ].filter(a => a[1]).map(([k, v]) => h('tr', {}, h('th', { style: 'white-space:nowrap' }, k), h('td', { style: 'white-space:pre-wrap' }, v)))),
+    h('div', { class: 'bar' },
+      x.all.length > 1 && (r.id !== x.use.id || x.conflict) && btn('この日報を Excel に載せる', () => act('pick', r.id, 'Excel に載せる日報を選びました。')),
+      btn('この日報を削除', () => dialog('確認', [h('p', {}, jp(date) + '　' + g.name + '　' + g.houkoku + 'の日報を、このパソコンから削除しますか？ 作った Excel は変わりません。同じファイルを取り込み直すと元に戻ります。')],
+        [['削除', () => act('del_rec', r.id, '削除しました。'), 'del']]), 'del'))];
+  const act = async (name, id, done) => { await api(name, { id }); $('dlg').close(); await draw(); msg(done); };
+  dialog(jp(date) + '　' + g.name + '　' + g.houkoku, x.all.map(one), []);
+}
+const cell = (date, g, mark) => {
+  const x = g.days[date];
+  return x ? h('button', { type: 'button', class: x.conflict && 'c', 'aria-label': jp(date) + ' ' + g.houkoku + ' 提出済み', onclick: () => detail(date, g) }, mark) : '';
+};
+const holi = s => ({ 0: 'sun', 6: 'sat' })[day(s).getDay()];
+const conflicts = rows => rows.some(g => Object.values(g.days).some(x => x.conflict)) &&
+  h('p', { class: 'ng' }, 'オレンジの枠の日は、同じ人の日報が2つ以上あります。日を押して、Excel に載せるほうを選んでください。選ぶまでは新しいほうを載せます。');
+
+/* ---- Excel を作る ---- */
+async function excel(body, box, replace = null) {
+  msg('Excel を作っています…');
+  let r;
+  try { r = await api('excel', { ...body, replace }); } catch (e) { msg(e.message, true); return; }
+  if (r.ask) {
+    msg('');
+    dialog('置き換えの確認', [h('p', {}, '月のファイルにもうある日で、日報の内容が変わったものがあります。月のファイルを新しい内容に置き換えますか？'),
+      h('ul', {}, r.ask.map(x => h('li', {}, x))),
+      h('p', { class: 'sub' }, '置き換える前のファイルは「控え」フォルダーに残ります。Excel で直接直した内容は、置き換えると消えます。')],
+    [['置き換える', () => excel(body, box, true), 'main'], ['そのままにして、新しい日だけ足す', () => excel(body, box, false)]]);
+    return;
+  }
+  const open = f => btn('開く', async () => { try { await api('open', f); } catch (e) { msg(e.message, true); } }, f.kind === 'print' ? 'main' : '');
+  const rows = k => r.files.filter(f => f.kind === k).map(f => h('tr', {}, h('td', {}, f.name),
+    h('td', {}, k === 'print' ? f.add + '日分' : [f.add && f.add + '日分を追加', f.rep && f.rep + '日分を置き換え', f.keep && f.keep + '日分は変更あり（そのまま）'].filter(Boolean).join('、') || '変わりなし'),
+    h('td', {}, open(f))));
+  const p = rows('print');
+  box.replaceChildren(...clean([p.length > 0 && [h('h3', {}, '印刷用のファイル'), h('p', { class: 'sub' }, '開いてそのまま印刷すると、この週の日報が全部出ます。'), h('table', {}, p)],
+    h('h3', {}, '月のファイル（保存用）'), h('table', {}, rows('month')),
+    h('div', { class: 'bar' }, btn('保存したフォルダーを開く', () => api('open').catch(e => msg(e.message, true))))]));
+  msg('Excel を作りました。');
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+/* ---- 週の日報 ---- */
+async function shu() {
+  const from = cur.week, to = plus(from, 6), days = [...Array(7)].map((_, n) => plus(from, n));
+  const { rows } = await api('table', { from, to }), box = h('div', {}), sel = new Set(rows.filter(g => Object.keys(g.days).length).map(g => g.key));
+  const move = n => () => { cur.week = plus(from, n); msg(''); paint(); };
+  const at = h('input', { type: 'date', 'aria-label': '週を日付で選ぶ', onchange: () => { if (at.value) { cur.week = monday(at.value); msg(''); paint(); } } });
+  at.value = from;
+  const make = btn('この週の Excel を作る', () => excel({ from, to, keys: [...sel], print: true }, box), 'main');
+  make.disabled = !sel.size;
+  $('view').replaceChildren();
+  add(h('h2', {}, '週の日報　' + jp(from) + '〜' + jp(to)),
+    h('div', { class: 'bar' }, btn('‹ 前の週', move(-7)), btn('次の週 ›', move(7)), at),
+    !rows.length ? h('p', {}, 'この週の日報はまだありません。') : [conflicts(rows),
+      h('table', { class: 'week' }, h('tr', {}, h('th', {}, '作る'), h('th', { class: 'name' }, '作業所'), h('th', {}, '報告者'), days.map(d => h('th', { class: holi(d) }, Number(d.slice(8)) + '（' + YOUBI[day(d).getDay()] + '）'))),
+        rows.map(g => {
+          const has = Object.keys(g.days).length > 0;
+          const c = h('input', { type: 'checkbox', disabled: !has, 'aria-label': g.name + ' ' + g.houkoku, onchange: () => { if (c.checked) sel.add(g.key); else sel.delete(g.key); make.disabled = !sel.size; } });
+          c.checked = has;
+          return h('tr', {}, h('td', {}, c), h('td', { class: 'name' }, g.name, g.no && h('span', { class: 'sub' }, '　' + g.no)), h('td', {}, g.houkoku), days.map(d => h('td', { class: holi(d) }, cell(d, g, '提出'))));
+        })),
+      h('p', { class: 'sub' }, '空いている日は、日報が届いていません。「提出」を押すと中身を見られます。この1か月に日報のある人は、この週に1件もなくても出ます。'),
+      h('div', { class: 'bar' }, make)], box);
+}
+
+/* ---- 月の一覧 ---- */
+async function tsuki() {
+  const ym = cur.ym, last = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0).getDate(), from = ym + '-01', to = ym + '-' + last;
+  const days = [...Array(last)].map((_, n) => plus(from, n)), { rows } = await api('table', { from, to }), box = h('div', {});
+  const at = h('input', { type: 'month', 'aria-label': '月', onchange: () => { if (at.value) { cur.ym = at.value; msg(''); paint(); } } });
+  at.value = ym;
+  const live = rows.filter(g => Object.keys(g.days).length);
+  $('view').replaceChildren();
+  add(h('h2', {}, '月の一覧'), h('div', { class: 'bar' }, at),
+    !rows.length ? h('p', {}, 'この月の日報はまだありません。') : [conflicts(rows),
+      h('div', { class: 'wide' }, h('table', { class: 'month' }, h('tr', {}, h('th', { class: 'name' }, '作業所・報告者'), days.map(d => h('th', { class: holi(d) }, Number(d.slice(8)), h('br'), YOUBI[day(d).getDay()]))),
+        rows.map(g => h('tr', {}, h('td', { class: 'name' }, g.name, h('br'), h('b', {}, g.houkoku)), days.map(d => h('td', { class: holi(d) }, cell(d, g, '●'))))))),
+      h('p', { class: 'sub' }, '●は日報の届いた日です。押すと中身を見られます。'),
+      live.length > 0 && h('div', { class: 'bar' }, btn('この月のファイルを全部そろえる', () => excel({ from, to, keys: live.map(g => g.key), print: false }, box)),
+        h('span', { class: 'sub' }, '取り込み済みの日報のうち、まだ月のファイルに入っていない日を足します。'))], box);
+}
+
+/* ---- 登録と配布 ---- */
+function touroku() {
+  const box = (id, label, note, v) => {
+    const t = h('textarea', { id, spellcheck: 'false' });
+    t.value = v;
+    return h('label', { class: 'f' }, label, h('span', { class: 'sub' }, '　' + note), t);
+  };
+  const one = (id, label, v, at) => { const e = h('input', { id, ...at }); e.value = v; return h('label', { class: 'f' }, label, e); };
+  const state = h('p', {}), tell = () => {
+    state.textContent = { none: '登録用紙はまだ作っていません。', ok: '今の登録用紙は最新です。', old: '登録を変えたので、登録用紙を作り直して配ってください。' }[S.haifu];
+    state.className = S.haifu === 'old' ? 'ng' : '';
+  };
+  tell();
+  add(h('h2', {}, '登録'), h('div', { class: 'cols' }, one('kaisha', '会社名', S.kaisha, { maxlength: 60 }), one('mail', '日報を受け取るメールアドレス', S.mail, { type: 'email', maxlength: 100 })),
+    h('p', { class: 'sub' }, '下の欄は、1行に1つずつ入れます。Excel の列をコピーして貼り付けられます。'),
+    h('div', { class: 'cols' }, box('shain', '社員名簿', '名字と名前の間を空ける', S.shain.join('\n')), box('gyosha', '協力業者', '', S.gyosha.join('\n')),
+      box('kikai', '重機の種類', '標準の27種類にないものだけ', S.kikai.join('\n')), box('keisoku', '計測器', '例：レベル 00-701', S.keisoku.map(x => x.join(' ')).join('\n'))),
+    h('div', { class: 'bar' }, btn('保存', async () => {
+      const b = Object.fromEntries(['kaisha', 'mail', 'shain', 'gyosha', 'kikai', 'keisoku'].map(k => [k, $(k).value]));
+      try { await api('set_touroku', b); await draw(); msg('保存しました。'); } catch (e) { msg(e.message, true); }
+    }, 'main')),
+    h('h2', {}, '登録用紙の配布'), state,
+    h('div', { class: 'bar' }, btn('登録用紙を開く', () => { window.open('/sheet', '_blank'); setTimeout(() => api('state').then(s => { S.haifu = s.haifu; tell(); }, () => {}), 1500); }, S.mail ? 'main' : ''),
+      h('span', { class: 'sub' }, '保存した内容で作ります。日報を書く人全員に、同じ用紙を渡します。')),
+    h('h2', {}, 'データの保存場所'), h('p', {}, '登録と日報データ：' + S.data, h('br'), '作った Excel：' + S.out),
+    h('p', { class: 'sub' }, 'パソコンを替えるときは、この2つのフォルダーを写してください。　版：' + S.ver));
+}
+
+/* ---- 全体 ---- */
+const TABS = { torikomi: ['日報の取り込み', torikomi], shu: ['週の日報', shu], tsuki: ['月の一覧', tsuki], touroku: ['登録と配布', touroku] };
+async function paint() {
+  $('tabs').replaceChildren(...Object.entries(TABS).map(([k, [name]]) =>
+    h('button', { type: 'button', 'aria-current': k === tab && 'page', onclick: () => { tab = k; msg(''); paint(); } }, name)));
+  $('view').replaceChildren();
+  try { await TABS[tab][1](); } catch (e) { msg(e.message, true); }
+}
+async function draw() { S = await api('state'); await paint(); }
+draw().then(() => { if (!S.mail) { tab = 'touroku'; paint(); } window.ready = true; }, e => msg(e.message, true));
