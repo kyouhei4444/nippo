@@ -52,11 +52,12 @@ shutil.rmtree(OUT, ignore_errors=True)
 (OUT / 'data').mkdir(parents=True)
 (OUT / 'data' / 'db.json').write_text('{"v":1}', encoding='utf-8')
 if '--exe' in sys.argv:
-    shutil.copy2(APP / 'pc' / '作業日報アプリ.exe', OUT / 'a.exe')
+    # 配る exe をその場所のまま動かす（名前を変えた写しはセキュリティソフトの除外に入らないため）
     win = os.environ['SystemRoot']
     env = {k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'WINDIR')}
     env['PATH'] = f'{win}\\System32;{win}'
-    p = subprocess.Popen([str(OUT / 'a.exe'), '--noopen', '--port', str(PORT)], env=env, cwd=win)
+    p = subprocess.Popen([str(APP / 'pc' / '作業日報アプリ.exe'), '--noopen', '--port', str(PORT),
+                          '--data', str(OUT / 'data'), '--out', str(OUT / '出力')], env=env, cwd=win)
 else:
     p = subprocess.Popen([sys.executable, str(APP / 'pc' / 'app.py'), '--noopen', '--port', str(PORT), '--data', str(OUT / 'data'), '--out', str(OUT / '出力')])
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(APP)))
