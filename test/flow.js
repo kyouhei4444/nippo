@@ -63,9 +63,14 @@ try {
   // 今日の日報：前回の内容を呼び出す
   await tap('今日の日報を書く'); ok(no('書きかけの日報'), '保存後も書きかけが残る');
   ok((await el('anzen-0-p')).value === '見本　二郎', '実施者が引き継がれない');
-  await tap('前回の作業者');
+  await type('naiyo', '先に書いた内容');
+  await tap('前回の日報を写す'); await has('前回の日報の内容に置き換えますか'); await tap('置き換える'); await has('前回の日報の内容を入れました');
   ok([...document.querySelectorAll('details')].every(d => !d.open), '必要なときだけの欄が最初から開いている');
   ok((await el('kyouryoku-1-n')).value === '手で入れた業者' && (await el('kikai-0-w')).value === '月極', '前回の内容が入らない');
+  ok((await el('naiyo')).value.startsWith('掘削工　No.1～No.2') && document.body.innerText.includes('様式の行：3／10'), '前回の内容（文章）が入らない');
+  ok((await el('anzen-1-a')).value === '足場の点検' && (await el('hito-3')).value === '残業 1.0H', '前回の安全管理・作業者が入らない');
+  ok((await el('tenki')).value === '' && !document.getElementById('kotei-0-a') && (await el('gaibu')).value === '', '天気や検査まで写った');
+  ok(!Store.get('draft-new-' + Store.sites[0].i).kotei.length, '書きかけに検査が入った');
   ok(!document.getElementById('kikai-1-n'), '空の行が保存された');
   await type('tenki', '曇'); await type('naiyo', '=1+1');
   await type('date', day(1)); await has('もう保存されています'); await tap('日報を保存する'); await has('日付を変えるか');
@@ -86,7 +91,7 @@ try {
   await tap('送信できた'); await has('2件を提出済みにしました'); ok(no('未提出'), '提出後も未提出が残る');
   // 直すと、もう一度未提出になる
   await tap('(建設)見本一号線'); await tap('今日の日報を見る'); await has('提出済みです');
-  ok(find('前回の作業者').textContent.includes(Core.jpDate(day(1))), '前回の日付が違う');
+  ok(find('前回の日報を写す').textContent.includes(Core.jpDate(day(1))), '前回の日付が違う');
   await type('tenki', '雨'); await tap('日報を保存する'); await has('未提出 1件');
   await Store.open(); ok(Store.recs.length === 2 && Store.sites.length === 1, '読み直すと数が違う');
   // 名簿：古い用紙は断る、2枚に分かれた用紙は順番どおり

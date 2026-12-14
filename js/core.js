@@ -97,9 +97,12 @@ const Core = {
       gaibu: { t: '', h: false }, jisho: { t: '', h: false }
     };
   },
+  // 前回の日報を写す。日付・天気と「必要なときだけ入力」の欄（検査・点検・外部対応など、その日限りのもの）は写さない
+  COPY: ['sagyosha', 'naiyo', 'kyouryoku', 'kikai', 'shizai', 'anzen'],
   copyPrev(rec, prev) {
     const c = JSON.parse(JSON.stringify(prev));
-    return Object.assign(rec, { sagyosha: c.sagyosha, kyouryoku: c.kyouryoku, kikai: c.kikai });
+    this.COPY.forEach(k => { rec[k] = c[k]; });
+    return rec;
   },
 
   // 文章を様式の行に割り付ける。長い行は折り返す

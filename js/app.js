@@ -272,14 +272,15 @@ function report(i, id) {
   // 日付・天気
   const day = h('p', { class: 'sub' });
   const again = btn('', async () => {
-    const filled = Object.keys(rec.sagyosha).length || ['kyouryoku', 'kikai'].some(k => rec[k].some(x => !Core.blank(k, x)));
-    if (filled && !await ask('今入っている作業者・協力業者・使用機械を、前回の内容に置き換えますか？', '置き換える')) return;
+    const filled = Object.keys(rec.sagyosha).length || rec.naiyo.trim() || ['kyouryoku', 'kikai', 'shizai'].some(k => rec[k].some(x => !Core.blank(k, x)));
+    if (filled && !await ask('今入っている作業者・内容・協力業者・使用機械・使用資材・安全管理を、前回の日報の内容に置き換えますか？', '置き換える')) return;
     Core.copyPrev(rec, prev());
     keep();
     paintHito();
-    tables.kyouryoku();
-    tables.kikai();
-    msg('前回の内容を入れました。変わったところを直してください。');
+    $('naiyo').value = rec.naiyo;
+    $('naiyo').dispatchEvent(new Event('input'));
+    ['kyouryoku', 'kikai', 'shizai', 'anzen'].forEach(k => tables[k]());
+    msg('前回の日報の内容を入れました。天気と、変わったところを直してください。');
   });
   const showDay = () => {
     const dup = others.some(r => r.date === rec.date);
@@ -287,7 +288,7 @@ function report(i, id) {
     day.className = dup ? 'ng' : 'sub';
     const p = prev();
     again.hidden = !p;
-    if (p) again.textContent = '前回の作業者・業者・機械を入れる：' + Core.jpDate(p.date);
+    if (p) again.textContent = '前回の日報を写す：' + Core.jpDate(p.date);
   };
   add(labeled('date', '日付', input('date', rec.date, v => { rec.date = v; showDay(); keep(); }, { type: 'date', max: Core.today() })), day,
     labeled('tenki', '天気', select('tenki', TENKI, rec.tenki, set('tenki'))), again);

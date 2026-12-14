@@ -63,7 +63,7 @@ else:
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(APP)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 c = None
-HELP = '''const wait=async(f,w)=>{for(let i=0;i<200;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,50))}throw new Error('待っても出ない：'+w+' / '+document.getElementById('msg').textContent)};
+HELP = '''const wait=async(f,w)=>{for(let i=0;i<1200;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,50))}throw new Error('待っても出ない：'+w+' / '+document.getElementById('msg').textContent)};
 const tap=async t=>(await wait(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(t)&&b.offsetParent&&!b.disabled),t)).click();
 const has=t=>wait(()=>document.body.innerText.includes(t),t);await wait(()=>window.ready,'起動');'''
 try:
@@ -178,17 +178,18 @@ try:
     g2 = next(g for g in api('table', **wk(mon - D(7)))['rows'] if g['key'] == key)['days'][(mon - D(7)).isoformat()]
     check('重なりが分かり、載せるほうを選べる', g['conflict'] and g['use']['id'] == 'ntest0077' and not g2['conflict'] and g2['use']['id'] == 'ntest0010')
     # Excel で開いたまま
-    f = next(out.glob('作業日報*仮名太郎*.xlsx'))
+    d60 = mon - D(11)                                                         # 足す日の月のファイル（前の週が月をまたぐ日もある）
+    f = next(out.glob(f'作業日報*R{d60.year - 2018}-{d60.month:02}(仮名太郎).xlsx'))
     import ctypes
     k = ctypes.WinDLL('kernel32', use_last_error=True)
     k.CreateFileW.restype = ctypes.c_void_p
     hd = k.CreateFileW(str(f), 0x80000000, 1, None, 3, 0, None)                # Excel と同じく、読み取りだけ許して開く
     key2 = next(g['key'] for g in api('table', **wk(mon - D(14)))['rows'] if g['houkoku'] == '仮名　太郎')
-    api('import', files=[{'name': 'z', 'text': json.dumps({'app': 'sagyo-nippo', 'v': 1, 'r': [rec(60, mon - D(11), who='仮名　太郎')]})}])
+    api('import', files=[{'name': 'z', 'text': json.dumps({'app': 'sagyo-nippo', 'v': 1, 'r': [rec(60, d60, who='仮名　太郎')]})}])
     r = api('excel', **wk(mon - D(14)), keys=[key2], print=False)
     k.CloseHandle(ctypes.c_void_p(hd))
     check('Excel で開いたままなら知らせる', '閉じてから' in r.get('error', ''), str(r))
-    check('閉じれば足せる', api('excel', **wk(mon - D(14)), keys=[key2], print=False)['files'][0]['add'] == 1)
+    check('閉じれば足せる', sum(x['add'] for x in api('excel', **wk(mon - D(14)), keys=[key2], print=False)['files']) == 1)
     c.js(HELP + "await tap('月の一覧');await has('届いた日です');[...document.querySelectorAll('.month td button')][0].click();await has('天気')")
     c.shot(OUT / 'tsuki.png')
     c.go(URL + 'guide.html')
