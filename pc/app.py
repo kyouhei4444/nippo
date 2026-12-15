@@ -26,6 +26,7 @@ import core
 import base64
 import dasu
 import karenda
+import koubai
 import shukei
 import hyou
 
@@ -91,7 +92,7 @@ document.getElementById('r').textContent=ok?'コピーしました':'コピー�
 def state():
     d = BOOK.d
     return {k: d[k] for k in ('kaisha', 'mail', 'shain', 'gyosha', 'kikai', 'keisoku')} | {
-        'haifu': BOOK.haifu_state(), 'out': str(out_dir()), 'out_shukei': str(out_dir('shukei')), 'data': str(BOOK.path.parent), 'ver': VERSION, 'recs': len(d['rec'])}
+        'haifu': BOOK.haifu_state(), 'out': str(out_dir()), 'out_shukei': str(out_dir('shukei')), 'out_koubai': str(out_dir('koubai')), 'data': str(BOOK.path.parent), 'ver': VERSION, 'recs': len(d['rec'])}
 
 
 def span(b):
@@ -101,13 +102,14 @@ def span(b):
     return a, z
 
 
-KINDS = {'nippo': '日報の Excel', 'shukei': '作業員集計表'}
+KINDS = {'nippo': '日報の Excel', 'shukei': '作業員集計表', 'koubai': '購買製品の一覧'}
+SUB = {'shukei': shukei.FOLDER, 'koubai': koubai.FOLDER}
 
 
 def out_dir(kind='nippo'):
     """Excel の保存先。画面で選んだフォルダー。選んでいなければ、出力フォルダー（集計表はその中の「作業員集計表」）。"""
     p = BOOK.d.get('out', {}).get(kind)
-    return Path(p) if p else OUT if kind == 'nippo' else OUT / shukei.FOLDER
+    return Path(p) if p else OUT / SUB[kind] if kind in SUB else OUT
 
 
 def set_out(kind, path):
@@ -166,7 +168,7 @@ def ask_folder(kind):
 
 def do_open(b):
     """保存先のフォルダー、またはその中のファイルを開く。"""
-    kind = 'shukei' if b.get('kind') == 'shukei' else 'nippo'
+    kind = b.get('kind') if b.get('kind') in SUB else 'nippo'
     base = out_dir(kind)
     base.mkdir(parents=True, exist_ok=True)
     name = Path(str(b.get('name') or '')).name
@@ -224,6 +226,10 @@ def api(name, b):
                 shukei.save_settings(BOOK, b)
                 return shukei.build(BOOK, b.get('ym'), out_dir('shukei'), b.get('replace'))
             return {'r': change(run)}
+        if name == 'koubai_info':
+            return {'sites': koubai.sites(BOOK)}
+        if name == 'koubai':
+            return koubai.build(BOOK, [str(k) for k in b.get('keys') or []], b.get('from'), b.get('to'), out_dir('koubai'))
         if name == 'open':
             return do_open(b) or {}
     raise core.Err('できない操作です。')

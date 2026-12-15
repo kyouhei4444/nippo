@@ -108,14 +108,14 @@ const conflicts = rows => rows.some(g => Object.values(g.days).some(x => x.confl
 /* ---- 保存先 ---- */
 // 「保存先：○○　[変更]」。変更を押すと、フォルダーを選ぶ窓がパソコンに出る
 function saki(kind) {
-  const path = h('span', { class: 'path' }, kind === 'shukei' ? S.out_shukei : S.out);
+  const now = () => kind === 'nippo' ? S.out : S['out_' + kind], path = h('span', { class: 'path' }, now());
   return h('p', { class: 'saki' }, '保存先：', path, ' ', btn('変更', async () => {
     msg('フォルダーを選ぶ窓を出しました。見当たらないときは、ほかの窓の後ろを見てください。');
     try {
       const r = await api('pick_out', { kind });
       if (!r.r) { msg(''); return; }
       S = await api('state');
-      path.textContent = kind === 'shukei' ? S.out_shukei : S.out;
+      path.textContent = now();
       msg('保存先を変えました。');
     } catch (e) { msg(e.message, true); }
   }));
@@ -211,7 +211,7 @@ function touroku() {
     h('h2', {}, '登録用紙の配布'), state,
     h('div', { class: 'bar' }, btn('登録用紙を開く', () => { window.open('/sheet', '_blank'); setTimeout(() => api('state').then(s => { S.haifu = s.haifu; tell(); }, () => {}), 1500); }, S.mail ? 'main' : ''),
       h('span', { class: 'sub' }, '保存した内容で作ります。日報を書く人全員に、同じ用紙を渡します。')),
-    h('h2', {}, 'データの保存場所'), h('p', {}, '登録と日報データ：' + S.data, h('br'), '日報の Excel：' + S.out, h('br'), '作業員集計表：' + S.out_shukei),
+    h('h2', {}, 'データの保存場所'), h('p', {}, '登録と日報データ：' + S.data, h('br'), '日報の Excel：' + S.out, h('br'), '作業員集計表：' + S.out_shukei, h('br'), '購買製品の一覧：' + S.out_koubai),
     h('p', { class: 'sub' }, 'パソコンを替えるときは、これらのフォルダーを写してください。　版：' + S.ver));
 }
 
@@ -273,6 +273,34 @@ async function shukei() {
     I.exists && h('span', { class: 'sub' }, I.file + ' はもうあります。')), box);
 }
 
+/* ---- 購買製品の一覧 ---- */
+async function koubaiTab() {
+  const { sites } = await api('koubai_info'), box = h('div', {});
+  $('view').replaceChildren();
+  add(h('h2', {}, '購買製品の一覧'), h('p', {}, '日報の「購買製品受入検査記録」から、現場ごとの一覧を作ります。受入日の順の一覧と、製品ごとのまとめの2枚です。'));
+  if (!sites.length) { add(h('p', {}, '購買製品受入検査記録のある日報は、まだありません。')); return; }
+  const sel = new Set(sites.map(g => g.key));
+  const make = btn('一覧を作る', async () => {
+    msg('一覧を作っています…');
+    let r;
+    try { r = await api('koubai', { keys: [...sel], from: from.value, to: to.value }); } catch (e) { msg(e.message, true); return; }
+    box.replaceChildren(h('h3', {}, '作った一覧'), h('table', {}, r.files.map(f => h('tr', {}, h('td', {}, f.site),
+      h('td', {}, f.n ? f.name : 'この期間の記録はありません'), h('td', {}, f.n ? f.n + '件' : ''),
+      h('td', {}, f.n > 0 && btn('開く', () => api('open', { kind: 'koubai', name: f.name }).catch(e => msg(e.message, true)), 'main'))))));
+    msg('一覧を作りました。');
+    box.scrollIntoView({ block: 'nearest' });
+  }, 'main');
+  const from = h('input', { type: 'date', 'aria-label': '期間の始め' }), to = h('input', { type: 'date', 'aria-label': '期間の終わり' });
+  add(h('table', {}, h('tr', {}, ['作る', '作業所', '記録', '期間'].map(x => h('th', {}, x))),
+    sites.map(g => {
+      const c = h('input', { type: 'checkbox', checked: true, 'aria-label': g.name, onchange: () => { if (c.checked) sel.add(g.key); else sel.delete(g.key); make.disabled = !sel.size; } });
+      return h('tr', {}, h('td', { style: 'text-align:center' }, c), h('td', {}, g.name, g.no && h('span', { class: 'sub' }, '　' + g.no)),
+        h('td', {}, g.n + '件'), h('td', {}, jp(g.first) + '〜' + jp(g.last)));
+    })),
+    h('p', {}, '期間：', from, ' 〜 ', to, h('span', { class: 'sub' }, '　空けておくと、全部の期間で作ります。')),
+    saki('koubai'), h('div', { class: 'bar' }, make), box);
+}
+
 /* ---- 会社カレンダー ---- */
 // 休みの日（灰色の列と規定出勤日数）は会社カレンダーで決める。年度ごとに取り込む
 function karendaBox(I) {
@@ -298,7 +326,7 @@ function karendaBox(I) {
 }
 
 /* ---- 全体 ---- */
-const TABS = { torikomi: ['日報の取り込み', torikomi], shu: ['週の日報', shu], tsuki: ['月の一覧', tsuki], shukei: ['作業員集計表', shukei], touroku: ['登録と配布', touroku] };
+const TABS = { torikomi: ['日報の取り込み', torikomi], shu: ['週の日報', shu], tsuki: ['月の一覧', tsuki], shukei: ['作業員集計表', shukei], koubai: ['購買製品', koubaiTab], touroku: ['登録と配布', touroku] };
 async function paint() {
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, [name]]) =>
     h('button', { type: 'button', 'aria-current': k === tab && 'page', onclick: () => { tab = k; msg(''); paint(); } }, name)));

@@ -205,6 +205,14 @@ try:
     c.shot(OUT / 'tsuki.png')
     c.go(URL + 'guide.html')
     c.shot(OUT / 'guide.png', h=1250, w=1280)
+    # 購買製品の一覧
+    kb = rec(95, mon - D(10), 5)                                 # 同じ日の前の日報より新しく直したもの
+    kb['koubai'] = [['見本生コン', '生コンクリート', '18-8-25(20)BB', '10m3', '合格', '見本　一郎']]
+    api('import', files=[{'name': 'k', 'text': json.dumps({'app': 'sagyo-nippo', 'v': 1, 'r': [kb]})}])
+    c.go(URL)
+    c.js(HELP + "await tap('購買製品');await has('1件');await tap('一覧を作る');await has('一覧を作りました')")
+    kf = list((out / '購買製品一覧').glob('購買製品一覧_*.xlsx'))
+    check('購買製品の一覧ができる', len(kf) == 1 and openpyxl.load_workbook(kf[0])['受入一覧']['D6'].value == '生コンクリート', str(kf))
     # 保存先を変える
     other = OUT / '別の保存先'
     other.mkdir()
