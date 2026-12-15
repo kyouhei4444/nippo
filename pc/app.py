@@ -23,7 +23,10 @@ from urllib.parse import urlsplit
 import segno
 
 import core
+import base64
 import dasu
+import karenda
+import shukei
 import hyou
 
 VERSION = '1.0'
@@ -88,7 +91,7 @@ document.getElementById('r').textContent=ok?'コピーしました':'コピー�
 def state():
     d = BOOK.d
     return {k: d[k] for k in ('kaisha', 'mail', 'shain', 'gyosha', 'kikai', 'keisoku')} | {
-        'haifu': BOOK.haifu_state(), 'out': str(OUT), 'data': str(BOOK.path.parent), 'ver': VERSION, 'recs': len(d['rec'])}
+        'haifu': BOOK.haifu_state(), 'out': str(out_dir()), 'out_shukei': str(out_dir('shukei')), 'data': str(BOOK.path.parent), 'ver': VERSION, 'recs': len(d['rec'])}
 
 
 def span(b):
@@ -98,11 +101,76 @@ def span(b):
     return a, z
 
 
+KINDS = {'nippo': '日報の Excel', 'shukei': '作業員集計表'}
+
+
+def out_dir(kind='nippo'):
+    """Excel の保存先。画面で選んだフォルダー。選んでいなければ、出力フォルダー（集計表はその中の「作業員集計表」）。"""
+    p = BOOK.d.get('out', {}).get(kind)
+    return Path(p) if p else OUT if kind == 'nippo' else OUT / shukei.FOLDER
+
+
+def set_out(kind, path):
+    if kind not in KINDS:
+        raise core.Err('できない操作です。')
+    p = Path(str(path or '')).expanduser()
+    if not p.is_absolute() or not p.is_dir():
+        raise core.Err('そのフォルダーは見つかりません。')
+    t = p / '~作業日報アプリ_確認.tmp'
+    try:                                          # 書き込めるか確かめる
+        t.write_bytes(b'')
+        t.unlink()
+    except OSError:
+        raise core.Err(f'そのフォルダーには保存できません：{p}')
+    BOOK.d.setdefault('out', {})[kind] = str(p.resolve())
+    return str(p.resolve())
+
+
+def ask_folder(kind):
+    """フォルダーを選ぶ Windows 標準の窓を出す。選ばなければ空。"""
+    from ctypes import wintypes
+    user32, shell32, ole32 = ctypes.windll.user32, ctypes.windll.shell32, ctypes.windll.ole32
+    Callback = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HWND, ctypes.c_uint, wintypes.LPARAM, wintypes.LPARAM)
+
+    class Info(ctypes.Structure):                 # BROWSEINFOW
+        _fields_ = [('owner', wintypes.HWND), ('root', ctypes.c_void_p), ('name', wintypes.LPWSTR), ('title', wintypes.LPCWSTR),
+                    ('flags', ctypes.c_uint), ('fn', Callback), ('param', wintypes.LPARAM), ('image', ctypes.c_int)]
+    start = out_dir(kind)
+    start = str(start if start.exists() else Path.home())
+    user32.SendMessageW.argtypes = (wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, ctypes.c_wchar_p)
+    user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint)
+
+    def init(hwnd, msg, lp, data):
+        if msg == 1:                              # 開いたとき：今の保存先を選び、前に出す
+            user32.SendMessageW(hwnd, 0x467, 1, start)
+            user32.SetWindowPos(hwnd, wintypes.HWND(-1), 0, 0, 0, 0, 0x3)
+            user32.SetForegroundWindow(hwnd)
+            ask_folder.hwnd = hwnd
+        return 0
+    cb = Callback(init)
+    name = ctypes.create_unicode_buffer(260)
+    info = Info(None, None, ctypes.cast(name, wintypes.LPWSTR), KINDS[kind] + 'の保存先を選んでください。', 0x1 | 0x10 | 0x40, cb, 0, 0)
+    ole32.CoInitializeEx(None, 2)
+    try:
+        shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+        pidl = shell32.SHBrowseForFolderW(ctypes.byref(info))
+        if not pidl:
+            return ''
+        path = ctypes.create_unicode_buffer(1024)
+        ok = shell32.SHGetPathFromIDListW(ctypes.c_void_p(pidl), path)
+        ole32.CoTaskMemFree(ctypes.c_void_p(pidl))
+        return path.value if ok else ''
+    finally:
+        ole32.CoUninitialize()
+
+
 def do_open(b):
-    """出力フォルダー、またはその中のファイルを開く。"""
-    OUT.mkdir(parents=True, exist_ok=True)
+    """保存先のフォルダー、またはその中のファイルを開く。"""
+    kind = 'shukei' if b.get('kind') == 'shukei' else 'nippo'
+    base = out_dir(kind)
+    base.mkdir(parents=True, exist_ok=True)
     name = Path(str(b.get('name') or '')).name
-    p = OUT if not name else OUT / '印刷用' / name if b.get('kind') == 'print' else OUT / name
+    p = base if not name else base / '印刷用' / name if b.get('kind') == 'print' else base / name
     if not p.exists() or (name and p.suffix != '.xlsx'):
         raise core.Err('ファイルが見つかりません。')
     os.startfile(p)
@@ -121,7 +189,24 @@ def change(fn):
 
 
 def api(name, b):
+    if name == 'pick_out':                        # 窓を出している間も、ほかの操作を止めない
+        if b.get('kind') not in KINDS:
+            raise core.Err('できない操作です。')
+        p = ask_folder(b['kind'])
+        if not p:
+            return {'r': None}
+        name, b = 'set_out', {'kind': b['kind'], 'path': p}
     with BOOK.lock:
+        if name == 'set_out':
+            return {'r': change(lambda: set_out(b.get('kind'), b.get('path')))}
+        if name == 'karenda':
+            try:
+                data = base64.b64decode(str(b.get('data') or ''), validate=True)
+            except ValueError:
+                raise core.Err('ファイルを読めませんでした。')
+            if not data or len(data) > 10_000_000:
+                raise core.Err('ファイルを読めませんでした。')
+            return {'r': change(lambda: karenda.store(BOOK, b.get('name') or '', data))}
         if name in ('set_touroku', 'pick', 'del_rec'):
             return {'r': change(lambda: getattr(BOOK, name)(b))}
         if name == 'import':
@@ -131,7 +216,14 @@ def api(name, b):
         if name == 'table':
             return {'rows': BOOK.table(*span(b), near=31), 'today': datetime.date.today().isoformat()}
         if name == 'excel':
-            return dasu.build(BOOK, *span(b), set(b.get('keys') or []), OUT, b.get('print') is True, b.get('replace'))
+            return dasu.build(BOOK, *span(b), set(b.get('keys') or []), out_dir(), b.get('print') is True, b.get('replace'))
+        if name == 'shukei_info':
+            return shukei.info(BOOK, b.get('ym'), out_dir('shukei'))
+        if name == 'shukei':
+            def run():
+                shukei.save_settings(BOOK, b)
+                return shukei.build(BOOK, b.get('ym'), out_dir('shukei'), b.get('replace'))
+            return {'r': change(run)}
         if name == 'open':
             return do_open(b) or {}
     raise core.Err('できない操作です。')

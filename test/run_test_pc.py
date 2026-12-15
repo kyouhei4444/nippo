@@ -35,8 +35,8 @@ def check(name, ok, info=''):
         fails.append(name)
 
 
-def api(name, **b):
-    r = urllib.request.Request(URL + 'api/' + name, json.dumps(b).encode(), {'X-Nippo': '1'})
+def api(_name, **b):
+    r = urllib.request.Request(URL + 'api/' + _name, json.dumps(b).encode(), {'X-Nippo': '1'})
     try:
         return json.load(urllib.request.urlopen(r, timeout=60))
     except urllib.error.HTTPError as e:
@@ -190,10 +190,33 @@ try:
     k.CloseHandle(ctypes.c_void_p(hd))
     check('Excel で開いたままなら知らせる', '閉じてから' in r.get('error', ''), str(r))
     check('閉じれば足せる', sum(x['add'] for x in api('excel', **wk(mon - D(14)), keys=[key2], print=False)['files']) == 1)
+    # 作業員集計表（その日報の入る20日締めの期間）
+    d14 = mon - D(14)
+    ym = f'{d14.year}-{d14.month:02}' if d14.day <= 20 else f'{(d14.replace(day=1) + D(32)).year}-{(d14.replace(day=1) + D(32)).month:02}'
+    c.js(HELP + f'''await tap('作業員集計表');const at=await wait(()=>document.querySelector('input[type=month]'),'締めの月');at.value='{ym}';at.onchange();
+      await has('集計表の名前');await tap('集計表を作る');await has('集計表を作りました')''')
+    c.shot(OUT / 'shukei.png')
+    sk = list((out / '作業員集計表').glob('*作業員集計表.xlsx'))
+    ws = openpyxl.load_workbook(sk[0]).active if sk else None
+    check('作業員集計表ができる', ws is not None and any(ws.cell(r, 1).value == '直営合計' for r in range(1, 60)), str(sk))
+    c.js(HELP + "await tap('作業員集計表');await has('集計表の名前');await tap('集計表を作り直す');await has('作り直しますか');await tap('作り直す');await has('集計表を作りました')")
+    check('作り直すと控えが残る', len(list((out / '作業員集計表' / '控え').glob('*作業員集計表*.xlsx'))) == 1)
     c.js(HELP + "await tap('月の一覧');await has('届いた日です');[...document.querySelectorAll('.month td button')][0].click();await has('天気')")
     c.shot(OUT / 'tsuki.png')
     c.go(URL + 'guide.html')
     c.shot(OUT / 'guide.png', h=1250, w=1280)
+    # 保存先を変える
+    other = OUT / '別の保存先'
+    other.mkdir()
+    bad = api('set_out', kind='nippo', path=str(OUT / 'ないフォルダー'))
+    r = api('set_out', kind='nippo', path=str(other))
+    st = api('state')
+    check('保存先を変えられる（ないフォルダーは断る）', 'error' in bad and st['out'] == str(other.resolve()) and st['out_shukei'] == str(out / '作業員集計表'), str((bad, st.get('out'))))
+    api('excel', **wk(mon - D(7)), keys=[key], print=True)
+    check('変えた保存先に Excel ができる', len(list(other.glob('作業日報*.xlsx'))) >= 1 and len(list((other / '印刷用').glob('*.xlsx'))) == 1)
+    c.go(URL)
+    c.js(HELP + "await tap('週の日報');await has('保存先：');await has('別の保存先');await tap('作業員集計表');await has('会社カレンダー取込');await has('土日と祝日を休み')")
+    check('カレンダーでないファイルは断る', 'error' in api('karenda', **{'name': 'a.xls', 'data': 'YWJj'}))
     check('書きかけの一時ファイルが残らない', not list(out.rglob('*.tmp')))
 finally:
     if c:

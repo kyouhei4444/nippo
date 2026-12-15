@@ -23,7 +23,7 @@ cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN'
        '--distpath', str(tmp / 'dist'), '--workpath', str(tmp / 'work'), '--specpath', str(tmp)]
 for src, dst in datas.items():
     cmd += ['--add-data', f'{src};{dst}']
-for m in ('openpyxl', 'et_xmlfile', 'segno', 'pillow'):          # 使った部品の使用許諾も一緒に入れる
+for m in ('openpyxl', 'et_xmlfile', 'segno', 'pillow', 'xlrd'):          # 使った部品の使用許諾も一緒に入れる
     cmd += ['--copy-metadata', m]
 for m in ('numpy', 'lxml', 'cv2', 'pandas', 'matplotlib', 'tkinter'):   # openpyxl などが任意で使うだけの大きな部品
     cmd += ['--exclude-module', m]
