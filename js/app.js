@@ -503,20 +503,32 @@ function send() {
     b1.textContent = 'メールで提出（' + sel.size + '件）';
     b1.disabled = b2.disabled = !sel.size;
   };
+  // 一覧は新しい日から5日分ずつ。未提出の日報は古くても必ず出す（見えないまま送らないように）
+  const STEP = 5, days = [...new Set(recs.map(r => r.date))];
+  let shown = STEP;
+  const list = h('div', {});
+  const more = btn('', () => { shown += STEP; fill(); });
+  const fill = () => {
+    const seen = new Set(days.slice(0, shown));
+    list.replaceChildren(...recs.filter(r => !r.sent || seen.has(r.date)).map(r => {
+      const c = h('input', { type: 'checkbox', onchange: () => { if (c.checked) sel.add(r.id); else sel.delete(r.id); paint(); } });
+      c.checked = sel.has(r.id);
+      return h('label', { class: 'chk' }, c, h('span', {}, Core.jpDate(r.date) + '　' + r.sagyosho.name, h('br'),
+        h('span', { class: 'sub' }, head(r) + (r.sent ? '　提出済み' : ''))));
+    }));
+    const rest = recs.filter(r => r.sent && !seen.has(r.date)).length;
+    more.textContent = 'さらに表示（前の' + STEP + '日分・残り' + rest + '件）';
+    more.hidden = !rest;
+  };
   add(h('h2', {}, '1. 宛先をコピー'), h('p', {}, R.c, h('br'), R.m || '（メールアドレスの登録がありません。本社に確認してください）'),
     R.m && btn('宛先のメールアドレスをコピー', async () => {
       try { await navigator.clipboard.writeText(R.m); msg('宛先をコピーしました。メールの宛先欄に貼り付けてください。'); }
       catch (e) { msg('コピーできませんでした。上のメールアドレスを長押しして選んでください。', true); }
     }),
-    h('h2', {}, '2. 提出する日報を選ぶ'),
-    recs.slice(0, 200).map(r => {
-      const c = h('input', { type: 'checkbox', onchange: () => { if (c.checked) sel.add(r.id); else sel.delete(r.id); paint(); } });
-      c.checked = sel.has(r.id);
-      return h('label', { class: 'chk' }, c, h('span', {}, Core.jpDate(r.date) + '　' + r.sagyosho.name, h('br'),
-        h('span', { class: 'sub' }, head(r) + (r.sent ? '　提出済み' : ''))));
-    }),
+    h('h2', {}, '2. 提出する日報を選ぶ'), list, more,
     h('h2', {}, '3. メールアプリを選んで送信'), b1, b2);
   paint();
+  fill();
 }
 
 /* ---- 起動 ---- */

@@ -1,5 +1,5 @@
 // オフラインで動かすためのキャッシュ。ファイルを変えたら VERSION を上げる。
-const VERSION = 'nippo-v2';
+const VERSION = 'nippo-v3';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/jsQR.js', 'js/core.js', 'js/store.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-mask-512.png'];
 

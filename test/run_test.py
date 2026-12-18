@@ -65,6 +65,27 @@ try:
         over = c.js('return document.documentElement.scrollWidth-innerWidth')
         check(f'{name}：横にはみ出さない', over <= 0, str(over))
         c.shot(OUT / f'gamen_{name}.png', h=c.js('return document.documentElement.scrollHeight'), w=390)
+    # 提出画面の一覧は5日分ずつ。古い未提出は最初から出る
+    r = c.js('''const base = Store.recs[0], D = n => new Date(Date.UTC(2020, 0, 1 + n)).toISOString().slice(0, 10);
+      for (const r of [...Store.recs]) await Store.delRec(r.id);
+      for (let n = 0; n < 12; n++) await Store.saveRec({ ...base, id: 'x' + n, date: D(n), sent: n === 0 ? 0 : 1, updated: 9 });
+      await Store.saveRec({ ...base, id: 'y11', date: D(11), sent: 1, updated: 8 });   // 同じ日に2件
+      location.hash = '/home'; await new Promise(r => setTimeout(r, 200));
+      location.hash = '/send'; await new Promise(r => setTimeout(r, 300));
+      const n = () => document.querySelectorAll('label.chk').length;
+      const more = [...document.querySelectorAll('button')].find(b => b.textContent.startsWith('さらに表示'));
+      const out = { all: Store.recs.length, a: n(), old: !!document.querySelector('label.chk input:checked'), t: more.textContent };
+      return out''')
+    c.shot(OUT / 'gamen_send_5nichi.png', h=c.js('return document.documentElement.scrollHeight'), w=390)
+    r.update(c.js('''const n = () => document.querySelectorAll('label.chk').length, out = {};
+      const more = [...document.querySelectorAll('button')].find(b => b.textContent.startsWith('さらに表示'));
+      more.click(); out.b = n();
+      while (!more.hidden) more.click();
+      out.c = n(); out.hid = more.hidden; out.mail = [...document.querySelectorAll('button')].find(b => b.textContent.startsWith('メールで提出')).textContent;
+      return out'''))
+    check('提出：最初は新しい5日分＋古い未提出だけ', r['a'] == 6 + 1, json.dumps(r, ensure_ascii=False))
+    check('提出：未提出は最初からチェック', r['old'] and r['mail'] == 'メールで提出（1件）', json.dumps(r, ensure_ascii=False))
+    check('提出：「さらに表示」で5日分ずつ増え、全部出ると消える', r['b'] == 11 + 1 and r['c'] == r['all'] and r['hid'], json.dumps(r, ensure_ascii=False))
 finally:
     c.close()
     srv.shutdown()
