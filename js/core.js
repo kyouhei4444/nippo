@@ -80,8 +80,26 @@ const Core = {
     if (old && r.u < old.u) throw new Error('これは古い登録用紙です。新しい用紙を読み取ってください。');
     const parts = { ...(old && old.u === r.u ? old.parts : {}), [r.p[0]]: { k: r.k, g: r.g, j: r.j, q: r.q } };
     const all = x => Object.keys(parts).sort((a, b) => a - b).flatMap(n => parts[n][x]);
-    return { key: 'reg', u: r.u, total: r.p[1], got: Object.keys(parts).length, parts, c: r.c || '', m: r.m || '', k: all('k'), g: all('g'), j: all('j'), q: all('q') };
+    const k = all('k'), had = new Set(k.map(this.nm));
+    // スマホで足した社員は、新しい用紙を読んでも残す。用紙の名簿に入ったら、そちらに一本化する
+    const add = ((old && old.add) || []).filter(n => !had.has(this.nm(n)));
+    return { key: 'reg', u: r.u, total: r.p[1], got: Object.keys(parts).length, parts, c: r.c || '', m: r.m || '', k, add, g: all('g'), j: all('j'), q: all('q') };
   },
+
+  /* ---- 社員名簿（登録用紙の名簿＋スマホで足した人） ---- */
+  nm: n => String(n).replace(/[\s\u3000]+/g, ''),
+  names(reg) {
+    const had = new Set(reg.k.map(this.nm));
+    return [...reg.k, ...(reg.add || []).filter(n => !had.has(this.nm(n)))];
+  },
+  addName(reg, name) {
+    const n = String(name).trim().replace(/[\s\u3000]+/g, '\u3000');     // 姓と名の間は登録用紙の名簿と同じ全角空白に
+    if (!n) throw new Error('名前を入れてください。');
+    if (n.length > 20) throw new Error('名前は20文字までにしてください。');
+    if (this.names(reg).some(x => this.nm(x) === this.nm(n))) throw new Error(n + ' さんは名簿にあります。');
+    return { ...reg, add: [...(reg.add || []), n] };
+  },
+  delName: (reg, name) => ({ ...reg, add: (reg.add || []).filter(n => n !== name) }),
 
   /* ---- 日報 ---- */
   latest: (recs, siteId) => recs.filter(r => r.sagyosho.i === siteId).sort((a, b) => b.date.localeCompare(a.date))[0],
@@ -165,7 +183,7 @@ const Core = {
   // メールに添付する日報データ。パソコンの hyou.py がそのまま様式に書き込める並びにする
   pack(recs, reg) {
     const num = v => Number(v), one = r => {
-      const names = [...reg.k.filter(n => r.sagyosha[n]), ...Object.keys(r.sagyosha).filter(n => !reg.k.includes(n))];
+      const all = this.names(reg), names = [...all.filter(n => r.sagyosha[n]), ...Object.keys(r.sagyosha).filter(n => !all.includes(n))];
       const out = {
         id: r.id, date: r.date, saved: r.saved, updated: r.updated, tenki: r.tenki, sagyosho: r.sagyosho,
         sagyosha: names.map(n => [n, { '1日': 1, '半日': 0.5 }[r.sagyosha[n]] || r.sagyosha[n]]),

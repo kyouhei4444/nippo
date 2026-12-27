@@ -86,6 +86,50 @@ try:
     check('提出：最初は新しい5日分＋古い未提出だけ', r['a'] == 6 + 1, json.dumps(r, ensure_ascii=False))
     check('提出：未提出は最初からチェック', r['old'] and r['mail'] == 'メールで提出（1件）', json.dumps(r, ensure_ascii=False))
     check('提出：「さらに表示」で5日分ずつ増え、全部出ると消える', r['b'] == 11 + 1 and r['c'] == r['all'] and r['hid'], json.dumps(r, ensure_ascii=False))
+    # 社員名簿：スマホで追加・重複の拒否・日報に出る・新しい用紙で一本化・削除
+    r = c.js('''const wait = (ms = 300) => new Promise(r => setTimeout(r, ms));
+      const B = t => [...document.querySelectorAll('button')].find(b => b.textContent === t);
+      const type = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); };
+      const out = {};
+      location.hash = '/home'; await wait(100); location.hash = '/'; await wait();
+      out.homeBtn = !!B('社員名簿を見る・社員を追加する');
+      B('社員名簿を見る・社員を追加する').click(); await wait();
+      type('add-name', ' 新人  一郎 '); B('名簿に追加する').click(); await wait();
+      out.add1 = JSON.stringify(reg().add); out.msg1 = $('msg').textContent;
+      type('add-name', '新人　一郎'); B('名簿に追加する').click(); await wait();
+      out.dup = $('msg').textContent; out.dupBad = $('msg').className;
+      type('add-name', reg().k[0].replace(/\\s/g, '')); B('名簿に追加する').click(); await wait();
+      out.dupSheet = $('msg').textContent;
+      out.add2 = reg().add.length;
+      const i = Store.sites[0].i;
+      location.hash = '/report/' + i + '/new'; await wait();
+      const names = () => [...document.querySelectorAll('#sagyosha .hito b')].map(b => b.textContent);
+      out.inReport = names().includes('新人　一郎');
+      type('add-hito', '臨時 花子'); B('名簿に追加する').click(); await wait();
+      out.inReport2 = names().includes('臨時　花子');
+      out.inSelect = [...document.querySelectorAll('select')].some(s => [...s.options].some(o => o.value === '臨時　花子'));
+      const P = JSON.parse(Core.pack([{ ...Store.recs[0], sagyosha: { '臨時　花子': '1日', [reg().k[0]]: '半日' } }], reg()));
+      out.pack = JSON.stringify(P.r[0].sagyosha);
+      const R0 = reg(), m = Core.merge(R0, { v: 1, a: 'nippo', u: R0.u + 1, p: [1, 1], c: R0.c, m: R0.m, k: [...R0.k, '新人一郎'], g: R0.g, j: R0.j, q: R0.q });
+      out.merged = JSON.stringify(m.add); out.namesN = Core.names(m).filter(n => Core.nm(n) === '新人一郎').length;
+      location.hash = '/meibo'; await wait();
+      const row = [...document.querySelectorAll('.meibo')].find(d => d.textContent.startsWith('臨時　花子'));
+      row.querySelector('button').click(); await wait(100);
+      [...$('dlg').querySelectorAll('button')].find(b => b.textContent === '消す').click(); await wait();
+      out.afterDel = JSON.stringify(reg().add); out.rows = document.querySelectorAll('.meibo').length;
+      out.over = document.documentElement.scrollWidth - innerWidth;
+      return out''')
+    c.shot(OUT / 'gamen_meibo.png', h=c.js('return document.documentElement.scrollHeight'), w=390)
+    j = json.dumps(r, ensure_ascii=False)
+    check('名簿：ホームに名簿のボタン', r['homeBtn'], j)
+    check('名簿：追加できる（前後の空白は詰める）', r['add1'] == '["新人　一郎"]' and '追加しました' in r['msg1'], j)
+    check('名簿：空白の違いだけの重複は断る', 'あります' in r['dup'] and r['dupBad'] == 'bad' and 'あります' in r['dupSheet'] and r['add2'] == 1, j)
+    check('名簿：追加した人が日報の作業者欄に出る', r['inReport'], j)
+    check('名簿：日報の画面からも追加でき、すぐ出る', r['inReport2'] and r['inSelect'], j)
+    check('名簿：提出データは名簿の順', '臨時　花子' in r['pack'] and r['pack'].index('臨時') > r['pack'].index('0.5'), j)
+    check('名簿：新しい用紙に入った人は一本化、それ以外は残る', r['merged'] == '["臨時　花子"]' and r['namesN'] == 1, j)
+    check('名簿：追加した人を消せる', r['afterDel'] == '["新人　一郎"]' and r['rows'] == 1, j)
+    check('名簿：横にはみ出さない', r['over'] <= 0, j)
 finally:
     c.close()
     srv.shutdown()

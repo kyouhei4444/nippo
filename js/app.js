@@ -70,7 +70,7 @@ async function route() {
   if (leave) { leave(); leave = null; }
   if ($('dlg').open) $('dlg').close('n');
   const [, name = '', ...a] = location.hash.split('/').map(decodeURIComponent);
-  const page = { '': home, scan, site, info, report, history: hist, send }[name] || home;
+  const page = { '': home, scan, site, info, report, history: hist, send, meibo }[name] || home;
   $('view').replaceChildren();
   $('title').textContent = '作業日報アプリ';
   $('back').hidden = !name;
@@ -107,6 +107,7 @@ function home() {
     }
     if (end.length) add(h('details', {}, h('summary', {}, '終わった作業所（' + end.length + '）'), end.map(row)));
     add(h('h2', {}, '社員名簿などの登録'), h('p', { class: 'sub' }, '名簿や業者名が変わったときは、新しい登録用紙を読み取ります。保存した日報は消えません。'),
+      btn('社員名簿を見る・社員を追加する', () => go('/meibo')),
       btn('登録用紙を読み取る', () => go('/scan')));
   }
   if (!standalone) {
@@ -115,6 +116,50 @@ function home() {
       iPhone && h('p', { class: 'ng' }, '追加したら、ホーム画面のアプリを開いて、もう一度登録用紙を読み取ってください。この画面の登録は引き継がれません。'),
       h('p', { class: 'sub' }, '追加すると圏外でも使え、日報が消えにくくなります。'));
   }
+}
+
+/* ---- 社員名簿 ---- */
+// 名前を入れて名簿に足す欄。足したら done(名前) を呼ぶ
+function addForm(id, done) {
+  const e = input(id, '', () => {}, { maxlength: 20, placeholder: '例：山田　太郎', autocomplete: 'name' });
+  const go1 = async () => {
+    let r;
+    try { r = Core.addName(reg(), e.value); }
+    catch (x) { msg(x.message, true); e.focus(); return; }
+    try { await Store.saveReg(r); }
+    catch (x) { msg('保存できませんでした。もう一度押してください。', true); return; }
+    const n = r.add[r.add.length - 1];
+    e.value = '';
+    done(n);
+  };
+  e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); go1(); } };
+  return [h('label', { for: id }, '名前（姓と名の間は空白）'), e, btn('名簿に追加する', go1)];
+}
+function meibo() {
+  const R = reg();
+  if (!R) return go('/');
+  $('title').textContent = '社員名簿';
+  const list = h('div', {});
+  const paint = () => {
+    const r = reg(), mine = r.add || [];
+    list.replaceChildren(...clean([
+      h('h2', {}, '登録用紙の名簿（' + r.k.length + '人）'),
+      r.k.map(n => h('div', { class: 'chk' }, h('span', {}, n))),
+      h('h2', {}, 'このスマホで追加した人（' + mine.length + '人）'),
+      !mine.length && h('p', { class: 'sub' }, 'まだいません。'),
+      mine.map(n => h('div', { class: 'chk meibo' }, h('span', {}, n),
+        h('button', { type: 'button', class: 'b del', onclick: async () => {
+          if (!await ask(n + ' さんを名簿から消しますか？書いた日報からは消えません。', '消す', 'やめる', 'del')) return;
+          await Store.saveReg(Core.delName(reg(), n));
+          msg(n + ' さんを名簿から消しました。');
+          paint();
+        } }, '消す')))]));
+  };
+  add(h('p', { class: 'sub' }, '登録用紙にない社員を、このスマホの名簿に追加できます。追加した人は、日報の「当社作業者名」や作業所長などの欄に出ます。'),
+    h('h2', {}, '社員を追加する'), addForm('add-name', n => { msg(n + ' さんを名簿に追加しました。'); paint(); }),
+    h('p', { class: 'sub' }, '本社にも伝えて、名簿に入れてもらってください。新しい登録用紙に入ったら、こちらの追加分は自動でまとまります。'),
+    list);
+  paint();
 }
 
 /* ---- 登録用紙の読み取り ---- */
@@ -202,7 +247,7 @@ function siteFields(o, changed) {
     labeled('s-no', '作業所番号', input('s-no', o.no, set('no'), { maxlength: 20 })),
     h('div', { class: 'two' }, labeled('s-shi', '場所（市町村）', input('s-shi', o.shi, set('shi'), { maxlength: 20 })),
       labeled('s-basho', '場所（詳細）', input('s-basho', o.basho, set('basho'), { maxlength: 20 }))),
-    YAKU.map(([k, label]) => labeled('s-' + k, label, select('s-' + k, reg().k, o[k], set(k))))
+    YAKU.map(([k, label]) => labeled('s-' + k, label, select('s-' + k, Core.names(reg()), o[k], set(k))))
   ];
 }
 function checkSite(o) {
@@ -297,7 +342,7 @@ function report(i, id) {
   // 当社作業者
   const hito = h('div', { id: 'sagyosha' }), count = h('p', { class: 'sub' });
   const paintHito = () => {
-    hito.replaceChildren(...[...new Set([...R.k, ...Object.keys(rec.sagyosha)])].map((n, x) => {
+    hito.replaceChildren(...[...new Set([...Core.names(reg()), ...Object.keys(rec.sagyosha)])].map((n, x) => {
       const pick = v => {
         if (v) rec.sagyosha[n] = v; else delete rec.sagyosha[n];
         keep();
@@ -317,7 +362,10 @@ function report(i, id) {
       return h('div', { class: 'hito' }, h('b', {}, n), h('div', {}, bs, other));
     }));
   };
-  add(h('h2', {}, '当社作業者名'), h('p', { class: 'sub' }, '来た人だけ押します。もう一度押すと取り消せます。'), hito, count);
+  add(h('h2', {}, '当社作業者名'), h('p', { class: 'sub' }, '来た人だけ押します。もう一度押すと取り消せます。'), hito, count,
+    h('details', {}, h('summary', {}, '名簿にない人を追加'), addForm('add-hito', n => {
+      document.querySelectorAll('select[data-meibo]').forEach(e => e.append(h('option', { value: n }, n)));      // 開いている実施者などの欄にも出す
+      paintHito(); msg(n + ' さんを名簿に追加しました。'); })));
   paintHito();
 
   // 文章の欄
@@ -349,6 +397,7 @@ function report(i, id) {
           const e = f.sel ? select(id, f.sel, x[f.k], v => { put(v); if (f.then) { f.then(x, v); keep(); paint(); $(id).focus(); } }, f.first)
             : f.num ? input(id, x[f.k], put, { type: 'number', inputmode: 'decimal', min: 0, step: 'any' })
               : f.list ? combo(id, f.list(x), x[f.k], put) : input(id, x[f.k], put);
+          if (f.meibo) e.dataset.meibo = 1;
           return labeled(id, f.label, e);
         };
         return h('div', { class: 'gyo' }, fields.map(f => Array.isArray(f) ? h('div', { class: 'two' }, f.map(one)) : one(f)),
@@ -364,7 +413,7 @@ function report(i, id) {
     paint();
     return box;
   };
-  const person = (label, k = 'p') => ({ k, label, sel: R.k });
+  const person = (label, k = 'p') => ({ k, label, meibo: true, get sel() { return Core.names(reg()); } });
   const hantei = label => ({ k: 'r', label, sel: HANTEI, then: () => {} });
   const gyosha = () => [...R.g, ...past(r => r.kyouryoku.map(x => x.n))];
 
