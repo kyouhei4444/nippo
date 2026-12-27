@@ -60,7 +60,7 @@ function combo(id, list, value, oninput) {
 const labeled = (id, label, ...e) => h('div', {}, h('label', { for: id }, label), e);
 
 /* ---- 画面の切り替え ---- */
-let leave = null, notice = null;
+let leave = null, notice = null, onMeibo = null;      // onMeibo：名簿に人を足したとき、開いている画面が呼んでほしい処理
 async function route() {
   if (location.hash.startsWith('#s=')) {
     const url = location.href;
@@ -68,6 +68,7 @@ async function route() {
     await register(url);
   }
   if (leave) { leave(); leave = null; }
+  onMeibo = null;
   if ($('dlg').open) $('dlg').close('n');
   const [, name = '', ...a] = location.hash.split('/').map(decodeURIComponent);
   const page = { '': home, scan, site, info, report, history: hist, send, meibo }[name] || home;
@@ -130,7 +131,10 @@ function addForm(id, done) {
     catch (x) { msg('保存できませんでした。もう一度押してください。', true); return; }
     const n = r.add[r.add.length - 1];
     e.value = '';
-    done(n);
+    document.querySelectorAll('select[data-meibo]').forEach(x => x.append(h('option', { value: n }, n)));      // 開いている作業所長・実施者などの欄にも出す
+    if (onMeibo) onMeibo(n);
+    msg(n + ' さんを名簿に追加しました。');
+    if (done) done(n);
   };
   e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); go1(); } };
   return [h('label', { for: id }, '名前（姓と名の間は空白）'), e, btn('名簿に追加する', go1)];
@@ -156,7 +160,7 @@ function meibo() {
         } }, '消す')))]));
   };
   add(h('p', { class: 'sub' }, '登録用紙にない社員を、このスマホの名簿に追加できます。追加した人は、日報の「当社作業者名」や作業所長などの欄に出ます。'),
-    h('h2', {}, '社員を追加する'), addForm('add-name', n => { msg(n + ' さんを名簿に追加しました。'); paint(); }),
+    h('h2', {}, '社員を追加する'), addForm('add-name', paint),
     h('p', { class: 'sub' }, '本社にも伝えて、名簿に入れてもらってください。新しい登録用紙に入ったら、こちらの追加分は自動でまとまります。'),
     list);
   paint();
@@ -247,7 +251,13 @@ function siteFields(o, changed) {
     labeled('s-no', '作業所番号', input('s-no', o.no, set('no'), { maxlength: 20 })),
     h('div', { class: 'two' }, labeled('s-shi', '場所（市町村）', input('s-shi', o.shi, set('shi'), { maxlength: 20 })),
       labeled('s-basho', '場所（詳細）', input('s-basho', o.basho, set('basho'), { maxlength: 20 }))),
-    YAKU.map(([k, label]) => labeled('s-' + k, label, select('s-' + k, Core.names(reg()), o[k], set(k))))
+    YAKU.map(([k, label]) => {
+      const e = select('s-' + k, Core.names(reg()), o[k], set(k));
+      e.dataset.meibo = 1;
+      return labeled('s-' + k, label, e);
+    }),
+    h('details', {}, h('summary', {}, '作業所長などが名簿にないとき'), addForm('add-yaku'),
+      h('p', { class: 'sub' }, '追加した人は、上の欄で選べるようになります。'))
   ];
 }
 function checkSite(o) {
@@ -363,9 +373,8 @@ function report(i, id) {
     }));
   };
   add(h('h2', {}, '当社作業者名'), h('p', { class: 'sub' }, '来た人だけ押します。もう一度押すと取り消せます。'), hito, count,
-    h('details', {}, h('summary', {}, '名簿にない人を追加'), addForm('add-hito', n => {
-      document.querySelectorAll('select[data-meibo]').forEach(e => e.append(h('option', { value: n }, n)));      // 開いている実施者などの欄にも出す
-      paintHito(); msg(n + ' さんを名簿に追加しました。'); })));
+    h('details', {}, h('summary', {}, '名簿にない人を追加'), addForm('add-hito')));
+  onMeibo = paintHito;
   paintHito();
 
   // 文章の欄

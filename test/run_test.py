@@ -118,6 +118,18 @@ try:
       [...$('dlg').querySelectorAll('button')].find(b => b.textContent === '消す').click(); await wait();
       out.afterDel = JSON.stringify(reg().add); out.rows = document.querySelectorAll('.meibo').length;
       out.over = document.documentElement.scrollWidth - innerWidth;
+      location.hash = '/info/new'; await wait();
+      out.infoForm = !!document.getElementById('add-yaku');
+      type('add-yaku', '現場 次郎'); B('名簿に追加する').click(); await wait();
+      out.infoOpts = ['shocho', 'dairinin', 'houkoku', 'shunin'].every(k => [...document.getElementById('s-' + k).options].some(o => o.value === '現場\u3000次郎'));
+      out.infoMsg = $('msg').textContent;
+      out.infoOver = document.documentElement.scrollWidth - innerWidth;
+      location.hash = '/report/' + i + '/new'; await wait();
+      out.repYaku = [...document.querySelectorAll('select[id^="s-"]')].some(s => [...s.options].some(o => o.value === '現場\u3000次郎'));
+      type('add-yaku', '現場 三郎'); const B2 = [...document.querySelectorAll('button')].filter(b => b.textContent === '名簿に追加する'); B2[1].click(); await wait();
+      out.repHito = names().includes('現場\u3000三郎');
+      out.repYaku2 = document.getElementById('s-shocho').querySelectorAll('option[value="現場\u3000三郎"]').length;
+      location.hash = '/meibo'; await wait();
       return out''')
     c.shot(OUT / 'gamen_meibo.png', h=c.js('return document.documentElement.scrollHeight'), w=390)
     j = json.dumps(r, ensure_ascii=False)
@@ -130,6 +142,8 @@ try:
     check('名簿：新しい用紙に入った人は一本化、それ以外は残る', r['merged'] == '["臨時　花子"]' and r['namesN'] == 1, j)
     check('名簿：追加した人を消せる', r['afterDel'] == '["新人　一郎"]' and r['rows'] == 1, j)
     check('名簿：横にはみ出さない', r['over'] <= 0, j)
+    check('名簿：作業所の登録画面から追加でき、作業所長などの4欄に出る', r['infoForm'] and r['infoOpts'] and '追加しました' in r['infoMsg'] and r['infoOver'] <= 0, j)
+    check('名簿：日報の「作業所の情報」から追加しても作業者欄に出る（重複なし）', r['repYaku'] and r['repHito'] and r['repYaku2'] == 1, j)
 finally:
     c.close()
     srv.shutdown()
